@@ -1,33 +1,16 @@
 const express = require("express");
 const router = express.Router();
 
-const passport = require("../config/passport");
 const authController = require("../controllers/auth.controller");
-const generateToken = require("../utils/generateToken"); // 🔥 important
+const authMiddleware = require("../middlewares/auth.middleware");
+const { authLimiter } = require("../middlewares/rateLimit.middleware");
 
-router.post("/signup", authController.signup);
-router.post("/login", authController.login);
+router.post("/signup", authLimiter, authController.signup);
+router.post("/login", authLimiter, authController.login);
+router.post("/logout-all", authMiddleware, authController.logoutAll);
 
-// 🔥 GOOGLE LOGIN
-router.get(
-  "/google",
-  passport.authenticate("google", {
-    scope: ["profile", "email"]
-  })
-);
-
-// 🔥 CALLBACK FIX
-router.get(
-  "/google/callback",
-  passport.authenticate("google", { session: false }),
-  (req, res) => {
-
-    // 🔥 JWT token generate
-    const token = generateToken(req.user._id);
-
-    // 🔥 frontend redirect
-    res.redirect(`http://localhost:5173/oauth-success?token=${token}`);
-  }
-);
+router.get("/google", authController.googleStart);
+router.get("/google/callback", authController.googleCallback);
+router.post("/google/exchange", authLimiter, authController.googleExchange);
 
 module.exports = router;

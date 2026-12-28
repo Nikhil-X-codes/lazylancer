@@ -51,7 +51,7 @@ const IntelligenceCard = ({ title, desc, icon: Icon, delay }) => (
 
 const Dashboard = () => {
   const dispatch = useDispatch();
-  const { data } = useSelector((state) => state.portfolio);
+  const { data, loading, error } = useSelector((state) => state.portfolio);
 
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [file, setFile] = useState(null);
@@ -60,12 +60,13 @@ const Dashboard = () => {
     dispatch(getMyPortfolio());
   }, [dispatch]);
 
-  const handleUpload = () => {
+  const handleUpload = async () => {
     const formData = new FormData();
     if (file) formData.append("portfolio", file);
-    else if (portfolioUrl) formData.append("portfolioUrl", portfolioUrl);
+    if (portfolioUrl) formData.append("portfolioUrl", portfolioUrl);
     
-    dispatch(uploadPortfolio(formData));
+    const res = await dispatch(uploadPortfolio(formData));
+    if (!uploadPortfolio.fulfilled.match(res)) return;
     setPortfolioUrl("");
     setFile(null);
   };
@@ -74,7 +75,7 @@ const Dashboard = () => {
     <div className="h-full relative text-gray-900 dark:text-gray-100 font-sans selection:bg-indigo-500/30 transition-colors duration-300">
       
       {/* Performance-friendly static subtle grid */}
-      <div className="absolute inset-0 z-0 pointer-events-none bg-[linear-gradient(to_right,#00000008_1px,transparent_1px),linear-gradient(to_bottom,#00000008_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,#ffffff03_1px,transparent_1px),dark:linear-gradient(to_bottom,#ffffff03_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)]" />
+      <div className="absolute inset-0 z-0 pointer-events-none bg-[linear-gradient(to_right,#00000008_1px,transparent_1px),linear-gradient(to_bottom,#00000008_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,#ffffff03_1px,transparent_1px),linear-gradient(to_bottom,#ffffff03_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)]" />
 
       <div className="max-w-6xl mx-auto w-full relative z-10 flex flex-col gap-8 pt-2 md:pt-4">
         
@@ -96,7 +97,7 @@ const Dashboard = () => {
         </FadeIn>
 
         {/* --- STATS --- */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <StatCard title="Total Skills" value={data?.skills?.length || 0} icon={Code2} delay={0.1} />
           <StatCard title="Logged Projects" value={data?.projects?.length || 0} icon={FolderDot} delay={0.2} />
           <StatCard title="Repositories" value={data?.githubLinks?.length || 0} icon={GitBranch} delay={0.3} />
@@ -134,18 +135,20 @@ const Dashboard = () => {
                     className="flex-1 px-5 py-3.5 rounded-xl bg-gray-50 dark:bg-[#121212] border border-gray-200 dark:border-[#262626] focus:border-indigo-500 focus:dark:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50 text-gray-900 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 outline-none transition-all text-sm font-mono shadow-inner"
                   />
                   <label className="flex-1 md:max-w-xs flex justify-center items-center px-5 py-3.5 rounded-xl border border-dashed border-gray-300 dark:border-[#404040] hover:border-indigo-500 hover:dark:border-indigo-500/50 hover:bg-indigo-50 dark:hover:bg-indigo-500/5 transition-all cursor-pointer text-gray-600 dark:text-gray-400 text-sm font-medium">
-                    <input type="file" className="hidden" onChange={(e) => setFile(e.target.files[0])} />
-                    <span className="truncate">{file ? file.name : "Select Document"}</span>
+                    <input type="file" accept="application/pdf" className="hidden" onChange={(e) => setFile(e.target.files[0] || null)} />
+                    <span className="truncate">{file ? file.name : "Select PDF"}</span>
                   </label>
                 </div>
+                
+                {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
                 
                 <div className="mt-2 flex justify-end">
                   <button
                     onClick={handleUpload}
-                    disabled={!file && !portfolioUrl}
+                    disabled={loading || (!file && !portfolioUrl)}
                     className="w-full md:w-auto px-8 py-3.5 bg-indigo-600 dark:bg-gray-100 text-white dark:text-black hover:bg-indigo-700 dark:hover:bg-white disabled:opacity-50 disabled:pointer-events-none font-bold rounded-xl transition-all text-sm tracking-wide shadow-sm"
                   >
-                    Commence Sync
+                    {loading ? "Working..." : "Commence Sync"}
                   </button>
                 </div>
               </div>

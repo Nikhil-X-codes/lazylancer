@@ -1,9 +1,12 @@
 const jwt = require("jsonwebtoken");
+const env = require("../config/env");
 
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
+// "tv" is the user's token version. Raising it on the user record revokes every
+// token issued before.
+const generateToken = (user) =>
+  jwt.sign({ id: user._id, tv: user.tokenVersion || 0 }, env.jwtSecret, {
+    algorithm: "HS256",
     expiresIn: "7d",
   });
-};
 
 module.exports = generateToken;

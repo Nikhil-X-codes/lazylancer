@@ -1,8 +1,7 @@
-import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import API from "../../utils/axios";
+import { createSlice, createAsyncThunk, isAnyOf } from "@reduxjs/toolkit";
+import API, { getErrorMessage } from "../../utils/axios";
+import { changePassword } from "./profileSlice";
 
-
-// 🔥 REGISTER USER
 export const registerUser = createAsyncThunk(
   "auth/registerUser",
   async (formData, thunkAPI) => {
@@ -10,89 +9,90 @@ export const registerUser = createAsyncThunk(
       const res = await API.post("/auth/signup", formData);
       return res.data;
     } catch (error) {
-      return thunkAPI.rejectWithValue(error.response.data.message);
+      return thunkAPI.rejectWithValue(getErrorMessage(error));
     }
   }
 );
 
-
-// 🔥 LOGIN USER
 export const loginUser = createAsyncThunk(
   "auth/loginUser",
   async (formData, thunkAPI) => {
     try {
       const res = await API.post("/auth/login", formData);
-
-      // token save
       localStorage.setItem("token", res.data.token);
-
       return res.data;
     } catch (error) {
-      return thunkAPI.rejectWithValue(error.response.data.message);
+      return thunkAPI.rejectWithValue(getErrorMessage(error));
     }
   }
 );
 
+export const loginWithGoogle = createAsyncThunk(
+  "auth/loginWithGoogle",
+  async ({ code, nonce }, thunkAPI) => {
+    try {
+      const res = await API.post("/auth/google/exchange", { code, nonce });
+      localStorage.setItem("token", res.data.token);
+      return res.data;
+    } catch (error) {
+      return thunkAPI.rejectWithValue(getErrorMessage(error));
+    }
+  }
+);
 
 const authSlice = createSlice({
   name: "auth",
 
   initialState: {
-    user: null,
     token: localStorage.getItem("token") || null,
     loading: false,
     error: null,
-    success: false,
   },
 
   reducers: {
-    // 🔥 LOGOUT
+    // The other slices clear their data on this action too.
     logout: (state) => {
-      state.user = null;
       state.token = null;
+      state.error = null;
       localStorage.removeItem("token");
     },
-
-    // 🔥 GOOGLE OAUTH FIX
-    setToken: (state, action) => {
-      state.token = action.payload;
+    clearAuthError: (state) => {
+      state.error = null;
     },
   },
 
   extraReducers: (builder) => {
     builder
-
-      // 🔥 REGISTER
-      .addCase(registerUser.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
       .addCase(registerUser.fulfilled, (state) => {
         state.loading = false;
-        state.success = true;
       })
-      .addCase(registerUser.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-
-
-      // 🔥 LOGIN
-      .addCase(loginUser.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(loginUser.fulfilled, (state, action) => {
-        state.loading = false;
+      // Changing the password revokes the old token and returns a new one.
+      .addCase(changePassword.fulfilled, (state, action) => {
         state.token = action.payload.token;
       })
-      .addCase(loginUser.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      });
-
+      .addMatcher(
+        isAnyOf(registerUser.pending, loginUser.pending, loginWithGoogle.pending),
+        (state) => {
+          state.loading = true;
+          state.error = null;
+        }
+      )
+      .addMatcher(
+        isAnyOf(loginUser.fulfilled, loginWithGoogle.fulfilled),
+        (state, action) => {
+          state.loading = false;
+          state.token = action.payload.token;
+        }
+      )
+      .addMatcher(
+        isAnyOf(registerUser.rejected, loginUser.rejected, loginWithGoogle.rejected),
+        (state, action) => {
+          state.loading = false;
+          state.error = action.payload;
+        }
+      );
   },
 });
 
-export const { logout, setToken } = authSlice.actions;
+export const { logout, clearAuthError } = authSlice.actions;
 export default authSlice.reducer;

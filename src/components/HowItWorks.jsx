@@ -61,7 +61,7 @@ const steps = [
   },
 ];
 
-const ConnectorLine = ({ active }) => (
+const ConnectorLine = () => (
   <div className="hidden lg:flex items-center justify-center w-16 relative">
     <div className="w-full h-px bg-[var(--text-secondary)]/30 relative">
       <motion.div

@@ -1,9 +1,9 @@
-import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 
-import { loginUser } from "../redux/slices/authSlice";
-import { getProfile } from "../redux/slices/profileSlice";
+import { clearAuthError, loginUser } from "../redux/slices/authSlice";
+import { LOGIN_ERRORS, startGoogleLogin } from "../utils/googleLogin";
 
 const Login = () => {
 
@@ -16,6 +16,12 @@ const Login = () => {
   const navigate = useNavigate();
 
   const { loading, error } = useSelector((state) => state.auth);
+  const [searchParams] = useSearchParams();
+  const message = error || LOGIN_ERRORS[searchParams.get("error")];
+
+  useEffect(() => {
+    dispatch(clearAuthError());
+  }, [dispatch]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -28,15 +34,11 @@ const Login = () => {
     const res = await dispatch(loginUser(formData));
 
     if (res.meta.requestStatus === "fulfilled") {
-      await dispatch(getProfile());
       navigate("/");
     }
   };
 
   // 🔥 Google Login
-  const handleGoogleLogin = () => {
-    window.location.href = "http://localhost:5000/api/auth/google";
-  };
 
   return (
     <div className="min-h-screen flex items-center justify-center
@@ -57,6 +59,7 @@ const Login = () => {
           <input
             type="email"
             name="email"
+            required
             placeholder="Email"
             onChange={handleChange}
             className="w-full p-3 rounded-lg
@@ -68,6 +71,7 @@ const Login = () => {
           <input
             type="password"
             name="password"
+            required
             placeholder="Password"
             onChange={handleChange}
             className="w-full p-3 rounded-lg
@@ -76,9 +80,9 @@ const Login = () => {
               text-[var(--text-main)]"
           />
 
-          {error && <p className="text-red-500">{error}</p>}
+          {message && <p className="text-red-500">{message}</p>}
 
-          <button className="w-full bg-indigo-600 text-white py-3 rounded-lg hover:bg-indigo-700 transition">
+          <button disabled={loading} className="w-full bg-indigo-600 text-white py-3 rounded-lg hover:bg-indigo-700 transition">
             {loading ? "Loading..." : "Login"}
           </button>
 
@@ -93,7 +97,7 @@ const Login = () => {
 
         {/* Google Button */}
         <button
-          onClick={handleGoogleLogin}
+          onClick={startGoogleLogin}
           className="w-full py-3 rounded-lg font-medium
           bg-white text-black
           hover:bg-gray-200 transition"

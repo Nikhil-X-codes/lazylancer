@@ -1,10 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Mail, Lock, Eye, EyeOff, ArrowRight, Zap } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
-import { loginUser, registerUser } from "../redux/slices/authSlice";
-import { getProfile } from "../redux/slices/profileSlice";
+import { clearAuthError, loginUser, registerUser } from "../redux/slices/authSlice";
+import { startGoogleLogin } from "../utils/googleLogin";
 
 /* ─── Google SVG ─── */
 const GoogleIcon = () => (
@@ -45,7 +45,7 @@ const ModalParticle = ({ style, duration }) => (
   />
 );
 
-export default function LoginModal({ isOpen, onClose }) {
+export default function LoginModal({ onClose }) {
   const [mode, setMode] = useState("signin"); // 'signin' | 'signup'
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -70,6 +70,11 @@ export default function LoginModal({ isOpen, onClose }) {
   const navigate = useNavigate();
 
   const { loading, error } = useSelector((state) => state.auth);
+  const [formError, setFormError] = useState("");
+
+  useEffect(() => {
+    dispatch(clearAuthError());
+  }, [dispatch, mode]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -79,15 +84,13 @@ export default function LoginModal({ isOpen, onClose }) {
     e.preventDefault();
 
     if (isSignup) {
-      if (
-        !formData.name ||
-        !formData.email ||
-        !formData.password ||
-        !formData.confirmPassword
-      )
-        return;
-
-      if (formData.password !== formData.confirmPassword) return;
+      const problem = !formData.name.trim() || !formData.email || !formData.password
+      ? "All fields are required"
+      : formData.password.length < 8
+        ? "Password must be at least 8 characters"
+        : formData.password !== formData.confirmPassword && "Passwords do not match";
+    setFormError(problem || "");
+    if (problem) return;
 
       const res = await dispatch(
         registerUser({
@@ -109,22 +112,13 @@ export default function LoginModal({ isOpen, onClose }) {
       );
 
       if (res.meta.requestStatus === "fulfilled") {
-        await dispatch(getProfile());
         onClose();
         navigate("/");
       }
     }
   };
 
-  const handleGoogleLogin = () => {
-    window.location.href = "http://localhost:5000/api/auth/google";
-  };
-
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <>
-          {/* ── Backdrop ── */}
           <motion.div
             className="fixed inset-0 z-[100] flex items-center justify-center px-4 pt-20"
             style={{ perspective: "1200px" }}
@@ -264,7 +258,7 @@ export default function LoginModal({ isOpen, onClose }) {
                       // { icon: <GitHubIcon />, label: 'GitHub' },
                     ].map(({ icon, label }) => (
                       <motion.button
-                        onClick={handleGoogleLogin}
+                        onClick={startGoogleLogin}
                         key={label}
                         className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl text-white/80 hover:text-white text-sm font-medium transition-all duration-200"
                         style={{
@@ -328,7 +322,7 @@ export default function LoginModal({ isOpen, onClose }) {
                     {/* Password */}
                     <InputField
                       icon={<Lock className="w-4 h-4" />}
-                      type="password"
+                      type={showPass ? "text" : "password"}
                       placeholder="Password"
                       name="password"
                       //value={formData.password}
@@ -382,23 +376,14 @@ export default function LoginModal({ isOpen, onClose }) {
                       )}
                     </AnimatePresence>
 
-                    {/* Forgot password */}
-                    {!isSignup && (
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          className="text-xs text-violet-400 hover:text-violet-300 transition-colors"
-                        >
-                          Forgot password?
-                        </button>
-                      </div>
+                    {(formError || error) && (
+                      <p className="text-red-400 text-sm">{formError || error}</p>
                     )}
-
-                    {error && <p className="text-red-400 text-sm">{error}</p>}
 
                     {/* Submit */}
                     <motion.button
                       type="submit"
+                      disabled={loading}
                       className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-white text-[15px] mt-2"
                       style={{
                         background:
@@ -424,7 +409,10 @@ export default function LoginModal({ isOpen, onClose }) {
                     <button
                       type="button"
                       className="text-violet-400 hover:text-violet-300 font-semibold transition-colors"
-                      onClick={() => setMode(isSignup ? "signin" : "signup")}
+                      onClick={() => {
+                        setFormError("");
+                        setMode(isSignup ? "signin" : "signup");
+                      }}
                     >
                       {isSignup ? "Sign In" : "Sign Up"}
                     </button>
@@ -447,9 +435,6 @@ export default function LoginModal({ isOpen, onClose }) {
               </div>
             </motion.div>
           </motion.div>
-        </>
-      )}
-    </AnimatePresence>
   );
 }
 

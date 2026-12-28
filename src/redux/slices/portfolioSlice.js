@@ -1,19 +1,15 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import API from "../../utils/axios";
+import API, { getErrorMessage } from "../../utils/axios";
 
 // 🔥 Upload Portfolio
 export const uploadPortfolio = createAsyncThunk(
   "portfolio/upload",
   async (data, thunkAPI) => {
     try {
-      const res = await API.post("/portfolio/upload", data, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      });
+      const res = await API.post("/portfolio/upload", data);
       return res.data;
     } catch (error) {
-      return thunkAPI.rejectWithValue(error.response.data.message);
+      return thunkAPI.rejectWithValue(getErrorMessage(error));
     }
   }
 );
@@ -26,7 +22,7 @@ export const getMyPortfolio = createAsyncThunk(
       const res = await API.get("/portfolio/my");
       return res.data;
     } catch (error) {
-      return thunkAPI.rejectWithValue(error.response.data.message);
+      return thunkAPI.rejectWithValue(getErrorMessage(error));
     }
   }
 );
@@ -44,6 +40,7 @@ const portfolioSlice = createSlice({
     // 🔥 CLEAR ON LOGOUT
     clearPortfolio: (state) => {
       state.data = null;
+      state.error = null;
     },
   },
 
@@ -53,6 +50,7 @@ const portfolioSlice = createSlice({
       // Upload
       .addCase(uploadPortfolio.pending, (state) => {
         state.loading = true;
+        state.error = null;
       })
       .addCase(uploadPortfolio.fulfilled, (state, action) => {
         state.loading = false;

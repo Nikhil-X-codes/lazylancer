@@ -1,91 +1,5 @@
-// import React, { useEffect, useState } from "react";
-// import { BrowserRouter, Routes, Route } from "react-router-dom";
-
-// import Navbar from "./components/Navbar";
-// import Home from "./pages/Home";
-
-// import Login from "./pages/Login";
-// import Register from "./pages/Register";
-// import Dashboard from "./pages/Dashboard";
-// import ProtectedRoute from "./components/ProtectedRoute";
-// import Profile from "./pages/Profile";
-// import { getProfile } from "./redux/slices/profileSlice";
-// import { useDispatch, useSelector } from "react-redux";
-// import OAuthSuccess from "./pages/OAuthSuccess";
-// import { SkeletonTheme } from "react-loading-skeleton";
-// import Security from "./pages/Security";
-// import ProfileLayout from "./pages/ProfileLayout";
-// import ScrollToTop from "./components/ScrollToTop";
-// import Footer from "./components/Footer";
-// import MessagesPanel from "./pages/MessagePanel";
-// import LoginModal from "./components/LoginModal";
-
-// function App() {
-//   // const isAuthenticated = localStorage.getItem("token");
-//   const dispatch = useDispatch();
-
-//   const { mode } = useSelector((state) => state.theme);
-
-//   useEffect(() => {
-//     const token = localStorage.getItem("token");
-
-//     if (token) {
-//       dispatch(getProfile());
-//     }
-//   }, [dispatch]);
-
-//   useEffect(() => {
-//     const root = document.documentElement;
-
-//     if (mode === "dark") {
-//       root.classList.add("dark");
-//     } else {
-//       root.classList.remove("dark");
-//     }
-
-//     console.log("HTML classes:", root.classList.value);
-//   }, [mode]);
-
-//   const [loginOpen, setLoginOpen] = useState(false);
-
-//   return (
-//     <BrowserRouter>
-//       <ScrollToTop />
-
-//       <Navbar onOpenLogin={() => setLoginOpen(true)} />
-
-//       <SkeletonTheme baseColor="#1e293b" highlightColor="#334155">
-//         <Routes>
-//           <Route path="/" element={<Home />} />
-//           <Route path="/login" element={<Login />} />
-//           <Route path="/register" element={<Register />} />
-//           <Route
-//             path="/dashboard"
-//             element={
-//               <ProtectedRoute>
-//                 <Dashboard />
-//               </ProtectedRoute>
-//             }
-//           />
-//           <Route path="/profile" element={<Profile />} />
-//           <Route path="/oauth-success" element={<OAuthSuccess />} />
-//           <Route path="/profile" element={<ProfileLayout />}>
-//             <Route index element={<Profile />} />
-//             <Route path="security" element={<Security />} />
-//             <Route path="message" element={<MessagesPanel />} />
-//           </Route>
-//         </Routes>
-//       </SkeletonTheme>
-//       <Footer/>
-//       <LoginModal isOpen={loginOpen} onClose={() => setLoginOpen(false)} />
-//     </BrowserRouter>
-//   );
-// }
-
-// export default App;
-
-import React, { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import React, { useCallback, useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import Navbar from "./components/Navbar";
 import Home from "./pages/Home";
@@ -95,9 +9,16 @@ import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Profile from "./pages/Profile";
-import { getProfile } from "./redux/slices/profileSlice";
+import Bids from "./pages/Bids";
+import { clearProfile, getProfile } from "./redux/slices/profileSlice";
+import { clearPortfolio } from "./redux/slices/portfolioSlice";
+import { logout } from "./redux/slices/authSlice";
+import { setOnlineUsers, setUserOffline, setUserOnline } from "./redux/slices/chatSlice";
+import { SESSION_EXPIRED } from "./utils/axios";
+import socket from "./socket";
 import { useDispatch, useSelector } from "react-redux";
 import OAuthSuccess from "./pages/OAuthSuccess";
+import { AnimatePresence } from "framer-motion";
 import { SkeletonTheme } from "react-loading-skeleton";
 import Security from "./pages/Security";
 import ProfileLayout from "./pages/ProfileLayout";
@@ -112,13 +33,40 @@ function App() {
 
   const { mode } = useSelector((state) => state.theme);
 
-  useEffect(() => {
-    const token = localStorage.getItem("token");
+  const token = useSelector((state) => state.auth.token);
 
-    if (token) {
-      dispatch(getProfile());
-    }
+  const signOut = useCallback(() => {
+    dispatch(logout());
+    dispatch(clearPortfolio());
+    dispatch(clearProfile());
   }, [dispatch]);
+
+  useEffect(() => {
+    if (token) dispatch(getProfile());
+  }, [dispatch, token]);
+
+  useEffect(() => {
+    window.addEventListener(SESSION_EXPIRED, signOut);
+    return () => window.removeEventListener(SESSION_EXPIRED, signOut);
+  }, [signOut]);
+
+  // Stay connected on every page while signed in, so presence is accurate.
+  useEffect(() => {
+    if (!token) return;
+
+    const handlers = {
+      onlineUsers: (ids) => dispatch(setOnlineUsers(ids)),
+      userOnline: (id) => dispatch(setUserOnline(id)),
+      userOffline: (id) => dispatch(setUserOffline(id)),
+    };
+    Object.entries(handlers).forEach(([event, handler]) => socket.on(event, handler));
+    socket.connect();
+
+    return () => {
+      Object.entries(handlers).forEach(([event, handler]) => socket.off(event, handler));
+      socket.disconnect();
+    };
+  }, [dispatch, token]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -128,8 +76,6 @@ function App() {
     } else {
       root.classList.remove("dark");
     }
-
-    console.log("HTML classes:", root.classList.value);
   }, [mode]);
 
 
@@ -139,7 +85,7 @@ function App() {
     <BrowserRouter>
       <ScrollToTop />
 
-      <Navbar onOpenLogin={() => setLoginOpen(true)} />
+      <Navbar onOpenLogin={() => setLoginOpen(true)} onLogout={signOut} />
 
       <SkeletonTheme baseColor="#1e293b" highlightColor="#334155">
         <Routes>
@@ -158,15 +104,20 @@ function App() {
               </ProtectedRoute>
             }
           >
+            <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
+            <Route path="bids" element={<Bids />} />
             <Route path="account" element={<Profile />} />
             <Route path="security" element={<Security />} />
             <Route path="message" element={<MessagesPanel />} />
           </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </SkeletonTheme>
       <Footer/>
-      <LoginModal isOpen={loginOpen} onClose={() => setLoginOpen(false)} />
+      <AnimatePresence>
+        {loginOpen && <LoginModal onClose={() => setLoginOpen(false)} />}
+      </AnimatePresence>
     </BrowserRouter>
   );
 }

@@ -8,17 +8,13 @@ const {
 } = require("../controllers/profile.controller");
 
 const authMiddleware = require("../middlewares/auth.middleware");
-const upload = require("../middlewares/upload.middleware");
+const { avatarUpload } = require("../middlewares/upload.middleware");
+const { passwordLimiter, uploadLimiter } = require("../middlewares/rateLimit.middleware");
 
-router.put("/update", authMiddleware, updateProfile);
+router.use(authMiddleware);
 
-router.post(
-  "/avatar",
-  authMiddleware,
-  upload.single("avatar"),
-  uploadAvatar
-);
-
-router.put("/change-password", authMiddleware, changePassword);
+router.put("/update", updateProfile);
+router.post("/avatar", uploadLimiter, avatarUpload.single("avatar"), uploadAvatar);
+router.put("/change-password", passwordLimiter, changePassword);
 
 module.exports = router;

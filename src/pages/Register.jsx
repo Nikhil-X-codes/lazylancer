@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { registerUser } from "../redux/slices/authSlice";
+import { clearAuthError, registerUser } from "../redux/slices/authSlice";
 
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
@@ -22,6 +22,11 @@ const Register = () => {
   const navigate = useNavigate();
 
   const { loading, error } = useSelector((state) => state.auth);
+  const [formError, setFormError] = useState("");
+
+  useEffect(() => {
+    dispatch(clearAuthError());
+  }, [dispatch]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -30,14 +35,13 @@ const Register = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (
-      !formData.name ||
-      !formData.email ||
-      !formData.password ||
-      !formData.confirmPassword
-    ) return;
-
-    if (formData.password !== formData.confirmPassword) return;
+    const problem = !formData.name.trim() || !formData.email || !formData.password
+      ? "All fields are required"
+      : formData.password.length < 8
+        ? "Password must be at least 8 characters"
+        : formData.password !== formData.confirmPassword && "Passwords do not match";
+    setFormError(problem || "");
+    if (problem) return;
 
     const res = await dispatch(registerUser({
       name: formData.name,
@@ -138,10 +142,10 @@ const Register = () => {
             </div>
 
             {/* Error */}
-            {error && <p className="text-red-500">{error}</p>}
+            {(formError || error) && <p className="text-red-500">{formError || error}</p>}
 
             {/* Submit */}
-            <button className="w-full py-4 rounded-2xl bg-indigo-600 text-white hover:bg-indigo-700 transition">
+            <button disabled={loading} className="w-full py-4 rounded-2xl bg-indigo-600 text-white hover:bg-indigo-700 transition">
               {loading ? "Creating..." : "Create Account"}
             </button>
 

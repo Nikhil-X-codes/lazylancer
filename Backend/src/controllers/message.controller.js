@@ -1,106 +1,74 @@
-const mongoose = require("mongoose");
 const Conversation = require("../models/conversation.model");
 const Message = require("../models/message.model");
+const User = require("../models/user.model");
+const HttpError = require("../utils/httpError");
+const { requireString, requireObjectId } = require("../utils/validate");
+const { emitToUser } = require("../realtime/hub");
 
-// 🔥 SEND MESSAGE
+const between = (a, b) => ({ members: { $all: [a, b], $size: 2 } });
+
 exports.sendMessage = async (req, res) => {
-  try {
-    const sender = req.user._id;
-    const { receiver, message } = req.body;
+  const sender = req.user._id;
+  const receiver = requireObjectId(req.body?.receiver, "receiver ID");
+  const text = requireString(req.body?.message, "Message", { max: 2000 });
 
-    // ✅ VALIDATION
-    if (!receiver) {
-      return res.status(400).json({ message: "Receiver is required" });
-    }
+  if (receiver === String(sender)) throw new HttpError(400, "You cannot message yourself");
+  if (!(await User.exists({ _id: receiver }))) throw new HttpError(404, "User not found");
 
-    if (!mongoose.Types.ObjectId.isValid(receiver)) {
-      return res.status(400).json({ message: "Invalid receiver ID" });
-    }
+  const conversation =
+    (await Conversation.findOne(between(sender, receiver))) ||
+    (await Conversation.create({ members: [sender, receiver] }));
 
-    // 🔍 FIND CONVERSATION
-    let conversation = await Conversation.findOne({
-      members: { $all: [sender, receiver] },
-    });
+  const message = await Message.create({
+    conversationId: conversation._id,
+    sender,
+    receiver,
+    message: text,
+  });
 
-    // ➕ CREATE IF NOT EXISTS
-    if (!conversation) {
-      conversation = await Conversation.create({
-        members: [sender, receiver],
-      });
-    }
+  conversation.lastMessage = text;
+  await conversation.save();
 
-    // 💬 CREATE MESSAGE
-    const newMessage = await Message.create({
-      conversationId: conversation._id,
-      sender,
-      receiver,
-      message,
-    });
+  // Delivered by the server, from the stored message, so it cannot be forged.
+  emitToUser(receiver, "receiveMessage", message);
 
-    // 📝 UPDATE LAST MESSAGE
-    conversation.lastMessage = message;
-    await conversation.save();
-
-    res.status(201).json(newMessage);
-  } catch (err) {
-    console.log("SEND MSG ERROR:", err);
-    res.status(500).json({ message: "Server error" });
-  }
+  res.status(201).json(message);
 };
 
-// 🔥 GET MESSAGES
 exports.getMessages = async (req, res) => {
-  try {
-    const userId = req.user._id;
-    const receiverId = req.params.id;
+  const otherUser = requireObjectId(req.params.id, "user ID");
 
-    const conversation = await Conversation.findOne({
-      members: { $all: [userId, receiverId] },
-    });
+  const conversation = await Conversation.findOne(between(req.user._id, otherUser));
+  if (!conversation) return res.json([]);
 
-    if (!conversation) return res.json([]);
-
-    const messages = await Message.find({
-      conversationId: conversation._id,
-    }).sort({ createdAt: 1 });
-
-    res.json(messages);
-  } catch (err) {
-    console.log("GET MSG ERROR:", err);
-    res.status(500).json({ message: "Server error" });
-  }
+  res.json(await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }));
 };
 
-// 🔥 GET CONVERSATIONS
 exports.getConversations = async (req, res) => {
-  try {
-    const userId = req.user._id;
+  const conversations = await Conversation.find({ members: req.user._id })
+    .populate("members", "name avatar")
+    .sort({ updatedAt: -1 });
 
-    const conversations = await Conversation.find({
-      members: userId,
-    })
-      .populate("members", "name email avatar")
-      .sort({ updatedAt: -1 });
-
-    res.json(conversations);
-  } catch (err) {
-    res.status(500).json({ message: "Server error" });
-  }
+  res.json(conversations);
 };
-
 
 exports.markSeen = async (req, res) => {
-  try {
-    const { conversationId } = req.body;
+  const conversationId = requireObjectId(req.body?.conversationId, "conversation ID");
+  const reader = req.user._id;
 
-    await Message.updateMany(
-      { conversationId, seen: false },
-      { seen: true }
-    );
+  const conversation = await Conversation.findOne({ _id: conversationId, members: reader });
+  if (!conversation) throw new HttpError(404, "Conversation not found");
 
-    res.json({ success: true });
-  } catch (err) {
-    console.log(err);
-    res.status(500).json({ message: "Error marking seen" });
+  const { modifiedCount } = await Message.updateMany(
+    { conversationId: conversation._id, receiver: reader, seen: false },
+    { seen: true }
+  );
+
+  if (modifiedCount) {
+    conversation.members
+      .filter((member) => !member.equals(reader))
+      .forEach((sender) => emitToUser(sender, "messageSeen", { conversationId, sender }));
   }
+
+  res.json({ success: true });
 };

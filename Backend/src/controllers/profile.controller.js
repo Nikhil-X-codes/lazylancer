@@ -1,122 +1,86 @@
-const User = require("../models/user.model");
 const bcrypt = require("bcryptjs");
 
-// 🔥 UPDATE PROFILE
+const User = require("../models/user.model");
+const HttpError = require("../utils/httpError");
+const generateToken = require("../utils/generateToken");
+const {
+  requireString,
+  optionalString,
+  requireEmail,
+  requireNewPassword,
+} = require("../utils/validate");
+const { saveAvatar, removeAvatar } = require("../services/avatarStorage.service");
+const { disconnectUser } = require("../realtime/hub");
+
+// Only the fields that are sent are changed.
 exports.updateProfile = async (req, res) => {
-  try {
-    const userId = req.user?.id;
+  const { name, email, phone, bio } = req.body || {};
+  const user = req.user;
 
-    if (!userId) {
-      return res.status(401).json({ message: "Unauthorized" });
+  if (name !== undefined) user.name = requireString(name, "Name", { max: 100 });
+  if (phone !== undefined) user.phone = optionalString(phone, "Phone", { max: 30 });
+  if (bio !== undefined) user.bio = optionalString(bio, "Bio", { max: 1000 });
+
+  if (email !== undefined) {
+    const newEmail = requireEmail(email);
+    if (newEmail !== user.email.toLowerCase()) {
+      if (user.provider === "google") {
+        throw new HttpError(400, "Google users cannot change their email");
+      }
+      if (await User.exists({ email: newEmail })) {
+        throw new HttpError(409, "That email is already in use");
+      }
+      user.email = newEmail;
     }
-
-    const { name, email } = req.body;
-
-    const user = await User.findById(userId);
-
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    if (user.provider === "google") {
-      user.name = name;
-    } else {
-      user.name = name;
-      if (email) user.email = email;
-    }
-
-    await user.save();
-
-    res.json({
-      message: "Profile updated",
-      user,
-    });
-
-  } catch (err) {
-    console.error("UPDATE PROFILE ERROR:", err); // 👈 IMPORTANT
-    res.status(500).json({ message: err.message });
   }
+
+  try {
+    await user.save();
+  } catch (error) {
+    if (error.code === 11000) throw new HttpError(409, "That email is already in use");
+    throw error;
+  }
+
+  res.json({ message: "Profile updated", user });
 };
 
-// 🔥 UPLOAD AVATAR
 exports.uploadAvatar = async (req, res) => {
-  try {
-    const userId = req.user.id;
+  if (!req.file) throw new HttpError(400, "Choose an image to upload");
 
-   const avatarUrl = `http://localhost:5000/uploads/${req.file.filename}`;
+  const previous = req.user.avatar;
+  req.user.avatar = await saveAvatar(req.file.buffer);
+  await req.user.save();
+  await removeAvatar(previous);
 
-    const user = await User.findByIdAndUpdate(
-      userId,
-      { avatar: avatarUrl },
-      { new: true }
-    );
-
-    res.json({
-      message: "Avatar updated",
-      user,
-    });
-
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
+  res.json({ message: "Avatar updated", user: req.user });
 };
 
 exports.changePassword = async (req, res) => {
-  try {
-    const userId = req.user.id;
+  const { currentPassword, newPassword, confirmPassword } = req.body || {};
 
-    const { currentPassword, newPassword, confirmPassword } = req.body;
-
-    const user = await User.findById(userId);
-
-    // ❌ GOOGLE LOGIN BLOCK
-    if (user.provider === "google") {
-      return res.status(400).json({
-        message: "Google users cannot change password",
-      });
-    }
-
-    // ❌ CHECK CURRENT PASSWORD
-    const isMatch = await bcrypt.compare(currentPassword, user.password);
-
-    if (!isMatch) {
-      return res.status(400).json({
-        message: "Current password is incorrect",
-      });
-    }
-
-    // ❌ MATCH CHECK
-    if (newPassword !== confirmPassword) {
-      return res.status(400).json({
-        message: "Passwords do not match",
-      });
-    }
-
-    // ❌ SAME PASSWORD
-    if (currentPassword === newPassword) {
-      return res.status(400).json({
-        message: "New password must be different",
-      });
-    }
-
-    // ❌ MIN LENGTH
-    if (newPassword.length < 6) {
-      return res.status(400).json({
-        message: "Password must be at least 6 characters",
-      });
-    }
-
-    // ✅ HASH
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-    user.password = hashedPassword;
-    await user.save();
-
-    res.json({
-      message: "Password updated successfully",
-    });
-  } catch (err) {
-    console.error("PASSWORD ERROR:", err);
-    res.status(500).json({ message: err.message });
+  if (req.user.provider === "google") {
+    throw new HttpError(400, "Google users cannot change password");
   }
+  if (typeof currentPassword !== "string") {
+    throw new HttpError(400, "Current password is required");
+  }
+
+  const user = await User.findById(req.user._id).select("+password");
+  if (!(await bcrypt.compare(currentPassword, user.password))) {
+    throw new HttpError(400, "Current password is incorrect");
+  }
+
+  requireNewPassword(newPassword, "New password");
+  if (newPassword !== confirmPassword) throw new HttpError(400, "Passwords do not match");
+  if (currentPassword === newPassword) {
+    throw new HttpError(400, "New password must be different");
+  }
+
+  user.password = await bcrypt.hash(newPassword, 10);
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
+  await user.save();
+  disconnectUser(user._id);
+
+  // Every other session has just ended; this one continues with a new token.
+  res.json({ message: "Password updated successfully", token: generateToken(user) });
 };
